@@ -2,7 +2,10 @@ import streamlit as st
 from google import genai
 from PIL import Image
 
-st.set_page_config(page_title="游海亭 みやじま クチコミ返信ツール", page_icon="🌊")
+# ★モデル設定（エラーが出る場合はGoogle AI Studioの正確なAPIモデルIDに書き換えてください）
+MODEL_NAME = "gemini-4-hydrogen"
+
+st.set_page_config(page_title="愉海亭みやじま クチコミ返信ツール", page_icon="🌊")
 
 st.markdown("""
 <style>
@@ -17,7 +20,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.title("🌊 游海亭 みやじま 専用クチコミ返信ツール")
+st.title("🌊 愉海亭みやじま 専用クチコミ返信ツール")
 st.caption("クチコミを貼り付けるか、画像をアップロードすると、当館の情報に基づいた返信文を自動生成します。")
 
 api_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -27,7 +30,6 @@ with st.form("review_form"):
     review_text = st.text_area("お客様からのクチコミ本文（テキスト）：", height=150)
     
     uploaded_file = st.file_uploader("クチコミの画像（スクリーンショット）を「コピーして貼り付け」または\n「ドラッグ＆ドロップ」", type=["png", "jpg", "jpeg"])
-    # ★スタッフ向けの注意書きを追加
     st.caption("⚠️ **ご注意**：AIが文字を視覚的に解析するため、画像の読み取りはテキスト入力よりも生成に時間がかかります。")
     
     tone = st.radio("返信の方向性：", ["標準（丁寧・誠実）", "感謝強調（高評価向け）", "お詫び・改善強調（低評価向け）"], horizontal=True)
@@ -48,8 +50,8 @@ if submitted:
             else:
                 length_rule = "\n5. 【重要】画像から読み取ったクチコミ本文の文字数を把握し、その約1.5倍のボリュームになるようしっかり肉付けして作成してください。"
 
-            system_prompt = f"""あなたは「游海亭 みやじま」のWeb担当者です。以下の情報を踏まえて返信を作成してください。
-【游海亭 みやじまの基本情報】
+            system_prompt = f"""あなたは「愉海亭みやじま」のWeb担当者です。以下の情報を踏まえて返信を作成してください。
+【愉海亭みやじまの基本情報】
 ・立地：山形県・湯野浜温泉。日本海の雄大な景色と「日本の夕陽百選」に選ばれた夕日が強み。
 ・お風呂：日本海を見渡す展望大浴場や露天風呂。
 ・食事：庄内浜の新鮮な海の幸、旬の食材を使用した会席料理。
@@ -61,14 +63,14 @@ if submitted:
 2. 誠実な謝罪と改善姿勢、または感謝を示す。
 3. 丁寧な「です・ます調」で作成。
 4. 返信文章のみを出力。{length_rule}
-5. 最後に改行して「湯野浜温泉 游海亭みやじま」と記名する。"""
+5. 最後に改行して「湯野浜温泉 愉海亭みやじま」と記名する。"""
 
             ai_contents = [system_prompt]
             if review_text: ai_contents.append(f"クチコミ本文:\n{review_text}")
             if uploaded_file: ai_contents.extend(["以下の画像を読み取って返信を作成してください：", Image.open(uploaded_file)])
 
             with st.spinner("作成中..."):
-                response_stream = client.models.generate_content_stream(model='gemini-3.5-flash', contents=ai_contents)
+                response_stream = client.models.generate_content_stream(model=MODEL_NAME, contents=ai_contents)
                 placeholder = st.empty()
                 full_response = ""
                 for chunk in response_stream:
@@ -78,4 +80,11 @@ if submitted:
                 placeholder.empty()
             st.success("完了しました！")
             st.text_area("生成された返信文", full_response, height=300)
-        except Exception as e: st.error(f"⚠️ エラーが発生しました。時間を置いてお試しください。詳細: {e}")
+        except Exception as e:
+            error_msg = str(e).lower()
+            if "503" in error_msg or "high demand" in error_msg:
+                st.error("⚠️ 現在、AIのサーバーが混み合っています。数秒〜1分ほど待ってから、もう一度お試しください。")
+            elif "429" in error_msg or "quota" in error_msg:
+                st.error("⚠️ 短時間の利用制限にかかりました。1分ほど待ってから再度お試しください。")
+            else:
+                st.error(f"⚠️ エラーが発生しました。時間を置いてお試しください。（詳細: {e}）")
